@@ -47,7 +47,14 @@ def q1():
     Points: 3
     """
     return """
-
+    select
+        b.book_order,
+        b.title,
+        b.short_name,
+        t.name as testament
+    from books b
+    join testaments t on b.testament_id = t.id
+    order by b.book_order asc;
     """
 
 
@@ -61,7 +68,14 @@ def q2():
     Points: 3
     """
     return """
-
+    select
+        b.title,
+        count(v.id) as total_verses
+    from books b
+    join chapters c on c.book_id = b.id
+    join verses v on v.chapter_id = c.id
+    group by b.id, b.title
+    order by total_verses desc;
     """
 
 
@@ -75,7 +89,16 @@ def q3():
     Points: 3
     """
     return """
-
+    select
+        b.title as book,
+        c.chapter_num,
+        count(v.id) as verse_count
+    from chapters c
+    join books b on c.book_id = b.id
+    join verses v on v.chapter_id = c.id
+    group by c.id, b.title, c.chapter_num
+    having count(v.id) > 40
+    order by verse_count desc;
     """
 
 
@@ -89,7 +112,9 @@ def q4():
     Points: 3
     """
     return """
-
+    select verse_text
+    from verses
+    where verse_code = '43003016';
     """
 
 
@@ -104,7 +129,12 @@ def q5():
     Points: 3
     """
     return """
-
+    select 
+        coalesce(gender, '(not listed)') as gender, 
+        count(*) as total
+    from persons
+    group by coalesce(gender, '(not listed)')
+    order by total desc;
     """
 
 
@@ -125,7 +155,15 @@ def q6():
     Points: 5
     """
     return """
-
+    select
+        p.name,
+        p.gender,
+        count(*) as mentions
+    from verse_persons vp
+    join persons p on vp.person_id = p.id
+    group by p.id, p.name, p.gender
+    order by mentions desc
+    limit 15;
     """
 
 
@@ -143,7 +181,15 @@ def q7():
     Points: 5
     """
     return """
-
+    select
+        pl.name,
+        pl.feature_type,
+        count(*) as mentions
+    from verse_places vpl
+    join places pl on vpl.place_id = pl.id
+    group by pl.id, pl.name, pl.feature_type
+    order by mentions desc
+    limit 10;
     """
 
 
@@ -163,7 +209,21 @@ def q8():
     Points: 5
     """
     return """
-
+    select
+        p.name,
+        count(case when t.name = 'Old Testament' then 1 end) as ot_mentions,
+        count(case when t.name = 'New Testament' then 1 end) as nt_mentions
+    from verse_persons vp
+    join persons p on vp.person_id = p.id
+    join verses v on vp.verse_id = v.id
+    join chapters c on v.chapter_id = c.id
+    join books b on c.book_id = b.id
+    join testaments t on b.testament_id = t.id
+    group by p.id, p.name
+    having
+        count(case when t.name = 'Old Testament' then 1 end) > 0
+        and count(case when t.name = 'New Testament' then 1 end) > 0
+    order by nt_mentions desc;
     """
 
 
@@ -182,7 +242,19 @@ def q9():
     Points: 5
     """
     return """
-
+    select
+        b.title,
+        t.name as testament
+    from books b
+    join testaments t on b.testament_id = t.id
+    where not exists (
+        select 1
+        from chapters c
+        join verses v on v.chapter_id = c.id
+        join verse_places vp on vp.verse_id = v.id
+        where c.book_id = b.id
+    )
+    order by b.book_order asc;
     """
 
 
@@ -202,7 +274,18 @@ def q10():
     Points: 5
     """
     return """
-
+    select
+        b.title as book,
+        c.chapter_num,
+        v.verse_num,
+        v.verse_text
+    from verses v
+    join chapters c on v.chapter_id = c.id
+    join books b on c.book_id = b.id
+    where v.id in (select vp.verse_id from verse_persons vp)
+      and v.id in (select vpp.verse_id from verse_places vpp)
+    order by b.book_order asc, c.chapter_num asc, v.verse_num asc
+    limit 20;
     """
 
 
@@ -222,7 +305,20 @@ def q11():
     Points: 5
     """
     return """
-
+    select
+        b.title,
+        t.name as testament,
+        count(v.id) as verse_count,
+        rank() over (
+            partition by t.name
+            order by count(v.id) desc
+        ) as rank_in_testament
+    from books b
+    join testaments t on b.testament_id = t.id
+    join chapters c on c.book_id = b.id
+    join verses v on v.chapter_id = c.id
+    group by b.id, b.title, t.name
+    order by testament asc, rank_in_testament asc;
     """
 
 
@@ -239,7 +335,24 @@ def q12():
     Points: 5
     """
     return """
-
+    with book_verses as (
+        select
+            b.id,
+            b.book_order,
+            b.title,
+            count(v.id) as book_verses
+        from books b
+        join chapters c on c.book_id = b.id
+        join verses v on v.chapter_id = c.id
+        group by b.id, b.book_order, b.title
+    )
+    select
+        bv.book_order,
+        bv.title,
+        bv.book_verses,
+        sum(bv.book_verses) over (order by bv.book_order asc) as running_total
+    from book_verses bv
+    order by bv.book_order asc;
     """
 
 
@@ -255,7 +368,33 @@ def q13():
     Points: 5
     """
     return """
-
+    with person_mentions as (
+        select
+            p.id,
+            p.name,
+            count(vp.verse_id) as mentions
+        from persons p
+        left join verse_persons vp on vp.person_id = p.id
+        group by p.id, p.name
+        having count(vp.verse_id) >= 5
+    ),
+    ranked as (
+        select
+            pm.name,
+            pm.mentions,
+            round(
+                (100.0 * percent_rank() over (order by pm.mentions asc))::numeric,
+                1
+            ) as percentile
+        from person_mentions pm
+    )
+    select
+        r.name,
+        r.mentions,
+        r.percentile
+    from ranked r
+    order by r.mentions desc
+    limit 20;
     """
 
 
@@ -273,7 +412,29 @@ def q14():
     Points: 6
     """
     return """
-
+    with book_verses as (
+        select
+            b.id,
+            b.title,
+            b.book_order,
+            count(v.id) as verse_count
+        from books b
+        join chapters c on c.book_id = b.id
+        join verses v on v.chapter_id = c.id
+        group by b.id, b.title, b.book_order
+    ),
+    avg_calc as (
+        select avg(bv.verse_count) as avg_across_all_books
+        from book_verses bv
+    )
+    select
+        bv.title,
+        bv.verse_count,
+        round(ac.avg_across_all_books) as avg_across_all_books
+    from book_verses bv
+    cross join avg_calc ac
+    where bv.verse_count > ac.avg_across_all_books
+    order by bv.verse_count desc;
     """
 
 
@@ -295,7 +456,32 @@ def q15():
     Points: 9
     """
     return """
+    with recursive descendants as (
+        -- base: Japheth at gen 0
+        select
+            p.id,
+            p.name,
+            0 as generation
+        from persons p
+        where p.name = 'Japheth'
 
+        union all
+
+        -- follow tree: parent to child
+        select
+            child_p.id,
+            child_p.name,
+            d.generation + 1 as generation
+        from descendants d
+        join genealogy g on g.parent_id = d.id
+        join persons child_p on g.person_id = child_p.id
+    )
+    select
+        generation,
+        name
+    from descendants
+    where generation > 0
+    order by generation asc, name asc;
     """
 
 
@@ -321,13 +507,24 @@ def q15():
 # =============================================================
 
 RESEARCH_QUESTION = """
-
+Are the verses in the Old Testament consistently longer than the verses in the New Testament?
+I wanted to learn about this because the verse length can revel styling differences between the two testaments.
 """
 
 RESEARCH_QUERY = """
-
+select
+    t.name as testament,
+    avg(length(v.verse_text)) as avg_verse_length
+from bible.verses v
+join bible.chapters c on v.chapter_id = c.id
+join bible.books b on c.book_id = b.id
+join bible.testaments t on b.testament_id = t.id
+group by t.name
+order by t.name;
 """
 
 RESEARCH_FINDINGS = """
-
+The Old Testament has longer verses on average than the New Testament.
+The New Testament average verse length is about 118 characters per verse, while the Old Testament average is about 137.
+This supports my original hypothesis that the verse length in the Old Testament is generally longer than the verese length in the New Testament.
 """
